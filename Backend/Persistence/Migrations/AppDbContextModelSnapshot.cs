@@ -285,16 +285,30 @@ namespace Persistence.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("name");
 
+                    b.Property<Guid?>("ParentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("parent_id");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("status");
+
+                    b.Property<string>("Visibility")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("SelectedDepartments")
+                        .HasColumnName("visibility");
 
                     b.HasKey("Id");
 
                     b.HasIndex("CreatedBy");
 
                     b.HasIndex("DepartmentId");
+
+                    b.HasIndex("ParentId");
 
                     b.ToTable("catagories", (string)null);
                 });
@@ -314,6 +328,23 @@ namespace Persistence.Migrations
                     b.HasIndex("CatagoryId");
 
                     b.ToTable("catagory_reviewers", (string)null);
+                });
+
+            modelBuilder.Entity("Domain.Entities.CatagoryVisibleDepartment", b =>
+                {
+                    b.Property<Guid>("CatagoryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("catagory_id");
+
+                    b.Property<Guid>("DepartmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("department_id");
+
+                    b.HasKey("CatagoryId", "DepartmentId");
+
+                    b.HasIndex("DepartmentId");
+
+                    b.ToTable("catagory_visible_departments", (string)null);
                 });
 
             modelBuilder.Entity("Domain.Entities.DepartmentEmployee", b =>
@@ -776,6 +807,11 @@ namespace Persistence.Migrations
                         .HasForeignKey("DepartmentId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("Domain.Entities.Catagory", null)
+                        .WithMany()
+                        .HasForeignKey("ParentId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Domain.Entities.CatagoryReviewer", b =>
@@ -789,6 +825,21 @@ namespace Persistence.Migrations
                     b.HasOne("Domain.Aggregate.Employee", null)
                         .WithMany()
                         .HasForeignKey("EmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Domain.Entities.CatagoryVisibleDepartment", b =>
+                {
+                    b.HasOne("Domain.Entities.Catagory", null)
+                        .WithMany()
+                        .HasForeignKey("CatagoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Domain.Aggregate.Department", null)
+                        .WithMany()
+                        .HasForeignKey("DepartmentId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

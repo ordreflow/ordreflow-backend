@@ -299,6 +299,13 @@ public sealed class CreateTimeEntryHandlerTests
             return Task.FromResult(IsDepartmentMember);
         }
 
+        public Task<bool> IsCatagoryVisibleToAsync(
+            EmployeeId employeeId, CatagoryId catagoryId, CancellationToken cancellationToken = default)
+        {
+            MembershipLookups++;
+            return Task.FromResult(IsDepartmentMember);
+        }
+
         public Task<TaskAssignmentAccess> GetAssignmentAccessAsync(
             TaskId taskId, EmployeeId employeeId, CancellationToken cancellationToken = default) =>
             Task.FromResult(Assignment);

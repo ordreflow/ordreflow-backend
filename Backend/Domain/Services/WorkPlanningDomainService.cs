@@ -28,12 +28,46 @@ public sealed class WorkPlanningDomainService
     }
 
     public Result<Catagory> CreateCatagory(Employee actor, Department department, IReadOnlyCollection<DepartmentId> managedDepartments,
-        CatagoryName name, bool internalOnly, string? description, DateTime createdAtUtc)
+        CatagoryName name, bool internalOnly, string? description, DateTime createdAtUtc,
+        CatagoryId? parentId = null, CatagoryVisibility visibility = CatagoryVisibility.SelectedDepartments)
     {
         var allowed = CanPlanIn(actor, department, managedDepartments);
         return allowed.IsFailure
             ? Result<Catagory>.Failure(allowed.Errors.ToArray())
-            : department.AddCatagory(actor.Id, name, internalOnly, createdAtUtc, description);
+            : department.AddCatagory(actor.Id, name, internalOnly, createdAtUtc, description, parentId, visibility);
+    }
+
+    public Result UpdateCatagoryVisibility(Employee actor, Department department, IReadOnlyCollection<DepartmentId> managedDepartments,
+        CatagoryId catagoryId, CatagoryVisibility visibility)
+    {
+        var allowed = CanPlanIn(actor, department, managedDepartments);
+        return allowed.IsFailure ? allowed : department.SetCatagoryVisibility(catagoryId, visibility);
+    }
+
+    /// <summary>
+    /// Whether the charged department of a category may change (FR-19). The actor must be able to plan in both
+    /// departments, and the charge is locked as soon as time has been registered under the category or one of its
+    /// subcategories, so registered time is never reclassified (SEC-08).
+    /// </summary>
+    public Result CanChangeChargedDepartment(Employee actor, Department source, Department target,
+        IReadOnlyCollection<DepartmentId> managedDepartments, bool timeIsRegistered)
+    {
+        var fromSource = CanPlanIn(actor, source, managedDepartments);
+        if (fromSource.IsFailure) return fromSource;
+        var intoTarget = CanPlanIn(actor, target, managedDepartments);
+        if (intoTarget.IsFailure) return intoTarget;
+        return timeIsRegistered
+            ? Result.Failure(new Error("ChargedDepartmentLocked",
+                "The charged department cannot change after time has been registered under the category."))
+            : Result.Success();
+    }
+
+    /// <summary>Moves a top-level category and its subcategories to the target department when the change is allowed.</summary>
+    public Result ChangeChargedDepartment(Employee actor, Department source, Department target,
+        IReadOnlyCollection<DepartmentId> managedDepartments, CatagoryId catagoryId, bool timeIsRegistered)
+    {
+        var allowed = CanChangeChargedDepartment(actor, source, target, managedDepartments, timeIsRegistered);
+        return allowed.IsFailure ? allowed : source.TransferCatagoryTo(target, catagoryId);
     }
 
     public Result<WorkTask> CreateWork(Employee actor, Department department, IReadOnlyCollection<DepartmentId> managedDepartments,

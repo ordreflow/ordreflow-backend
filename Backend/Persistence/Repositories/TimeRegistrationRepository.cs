@@ -2,6 +2,7 @@ using Domain.Aggregate;
 using Domain.Interfaces;
 using Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
+using Persistence.Queries;
 
 namespace Persistence.Repositories;
 
@@ -20,6 +21,10 @@ public sealed class TimeRegistrationRepository(AppDbContext context) : ITimeRegi
         context.DepartmentEmployees.AsNoTracking().AnyAsync(
             member => member.EmployeeId == employeeId && member.DepartmentId == departmentId,
             cancellationToken);
+
+    public async Task<bool> IsCatagoryVisibleToAsync(
+        EmployeeId employeeId, CatagoryId catagoryId, CancellationToken cancellationToken = default) =>
+        (await CatagoryAudience.VisibleToAsync(context, employeeId, cancellationToken)).Contains(catagoryId);
 
     public async Task<TaskAssignmentAccess> GetAssignmentAccessAsync(
         TaskId taskId, EmployeeId employeeId, CancellationToken cancellationToken = default)

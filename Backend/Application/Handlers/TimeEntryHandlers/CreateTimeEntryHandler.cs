@@ -49,7 +49,7 @@ public sealed class CreateTimeEntryHandler(
         if (catagory is null)
             return Result.Failure(new Error("TaskNotFound", "The task was not found in its department."));
 
-        var isDepartmentMember = await registration.IsDepartmentMemberAsync(activeEmployee.Id, department.Id);
+        var isInAudience = await registration.IsCatagoryVisibleToAsync(activeEmployee.Id, catagory.Id);
         var assignment = await registration.GetAssignmentAccessAsync(taskId, activeEmployee.Id);
 
         var now = clock.GetUtcNow();
@@ -60,7 +60,7 @@ public sealed class CreateTimeEntryHandler(
 
         var entry = registrationService.Register(
             activeEmployee, department, taskId, workDate.Value, duration.Value, description.Value,
-            new TimeRegistrationAccess(isDepartmentMember, assignment.HasAssignments, assignment.IsAssigned),
+            new TimeRegistrationAccess(isInAudience, assignment.HasAssignments, assignment.IsAssigned),
             permittedDates.Value, now.UtcDateTime);
         if (entry.IsFailure)
             return Result.Failure(entry.Errors.ToArray());

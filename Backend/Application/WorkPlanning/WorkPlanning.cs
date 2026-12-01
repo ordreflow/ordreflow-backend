@@ -28,7 +28,11 @@ public sealed record PlannableCategoryDto(
     bool InternalOnly,
     string Status,
     IReadOnlyList<WorkItemDto> WorkItems,
-    IReadOnlyList<Guid>? ReviewerIds = null);
+    IReadOnlyList<Guid>? ReviewerIds = null,
+    Guid? ParentId = null,
+    string Visibility = nameof(CatagoryVisibility.SelectedDepartments),
+    IReadOnlyList<Guid>? VisibleDepartmentIds = null,
+    bool ChargedDepartmentLocked = false);
 
 internal static class WorkPlanningProjection
 {
@@ -47,7 +51,8 @@ internal static class WorkPlanningProjection
             .ToArray() ?? []);
 
     public static PlannableCategoryDto Category(Department department, Catagory catagory,
-        ILookup<TaskId, TaskAssignment>? assignments = null, ILookup<CatagoryId, EmployeeId>? reviewers = null) => new(
+        ILookup<TaskId, TaskAssignment>? assignments = null, ILookup<CatagoryId, EmployeeId>? reviewers = null,
+        ILookup<CatagoryId, DepartmentId>? visibleDepartments = null, bool chargedDepartmentLocked = false) => new(
         catagory.Id.Value,
         catagory.Name.Value,
         catagory.Description,
@@ -59,7 +64,11 @@ internal static class WorkPlanningProjection
             .OrderBy(task => task.Name.Value, StringComparer.CurrentCultureIgnoreCase)
             .Select(task => WorkItem(task, assignments))
             .ToArray(),
-        reviewers?[catagory.Id].Select(reviewer => reviewer.Value).ToArray() ?? []);
+        reviewers?[catagory.Id].Select(reviewer => reviewer.Value).ToArray() ?? [],
+        catagory.ParentId?.Value,
+        catagory.Visibility.ToString(),
+        visibleDepartments?[catagory.Id].Select(visible => visible.Value).ToArray() ?? [],
+        chargedDepartmentLocked);
 }
 
 internal static class WorkPlanningInput
@@ -76,6 +85,12 @@ internal static class WorkPlanningInput
             ? Result<string?>.Failure(new Error("DescriptionTooLong", $"The description cannot exceed {MaxDescriptionLength} characters."))
             : Result<string?>.Success(value);
     }
+
+    /// <summary>The visibility names are SelectedDepartments and Everyone; numbers are not accepted.</summary>
+    public static Result<CatagoryVisibility> Visibility(string value) =>
+        Enum.TryParse<CatagoryVisibility>(value, true, out var visibility) && Enum.IsDefined(visibility) && !int.TryParse(value, out _)
+            ? Result<CatagoryVisibility>.Success(visibility)
+            : Result<CatagoryVisibility>.Failure(new Error("InvalidCatagoryVisibility", "The visibility must be SelectedDepartments or Everyone."));
 
     /// <summary>Missing means an ordinary task; numbers are not accepted as kinds.</summary>
     public static Result<WorkItemKind> Kind(string? value)

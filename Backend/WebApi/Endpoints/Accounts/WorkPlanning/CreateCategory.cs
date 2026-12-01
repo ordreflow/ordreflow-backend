@@ -8,7 +8,10 @@ using WebAPI.Contracts.Accounts;
 
 namespace WebAPI.Endpoints.Accounts.WorkPlanning;
 
-/// <summary>Creates a category in a department the caller manages (administrators may plan anywhere).</summary>
+/// <summary>
+/// Creates a category, or a subcategory when a parent is given, charged to a department the caller manages
+/// (administrators may plan anywhere), with its visibility (UC-15: FR-19).
+/// </summary>
 public sealed class CreateCategory(ICommandDispatcher dispatcher)
     : EndpointBase
 {
@@ -19,7 +22,8 @@ public sealed class CreateCategory(ICommandDispatcher dispatcher)
     {
         if (!HttpContext.TryGetCurrentUserId(out var actor)) return TypedResults.Unauthorized();
         var result = await dispatcher.DispatchAsync<CreateCategoryCommand, Guid>(
-            new(actor, id, request.Name, request.InternalOnly, request.Description, request.ReviewerIds), ct);
+            new(actor, id, request.Name, request.InternalOnly, request.Description, request.ReviewerIds,
+                request.ParentId, request.Visibility, request.VisibleDepartmentIds), ct);
         return result.IsFailure
             ? result.Errors.ToErrorResult()
             : TypedResults.Created($"/api/categories/{result.Value}", new CreatedResponse(result.Value));

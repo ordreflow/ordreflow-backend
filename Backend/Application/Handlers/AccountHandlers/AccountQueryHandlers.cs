@@ -134,3 +134,24 @@ public sealed class ListManagedEmployeesHandler(AccountAccess access, IAccountRe
         return Result<IReadOnlyList<DepartmentPersonDto>>.Success(employees);
     }
 }
+
+public sealed class ListDepartmentOptionsHandler(AccountAccess access, IAccountRepository accounts)
+    : IQueryHandler<ListDepartmentOptionsQuery, Result<IReadOnlyList<DepartmentOptionDto>>>
+{
+    public async Task<Result<IReadOnlyList<DepartmentOptionDto>>> HandleAsync(ListDepartmentOptionsQuery query)
+    {
+        var actor = await access.RequireEmployeeAsync(query.ActorId);
+        if (actor.IsFailure) return Result<IReadOnlyList<DepartmentOptionDto>>.Failure(actor.Errors.ToArray());
+        var me = actor.Value;
+
+        // Active manager access is required, not just a manager link or a title (SEC-01).
+        if (!me.HasPermission(SystemPermission.Administrator) && !DepartmentStaffingDomainService.HasManagerAccess(me))
+            return Result<IReadOnlyList<DepartmentOptionDto>>.Failure(new Error("DepartmentOptionsForbidden",
+                "Active department-manager or administrator access is required."));
+
+        return Result<IReadOnlyList<DepartmentOptionDto>>.Success((await accounts.ListDepartmentsAsync())
+            .OrderBy(department => department.Name.Value, StringComparer.CurrentCultureIgnoreCase)
+            .Select(department => new DepartmentOptionDto(department.Id.Value, department.Name.Value))
+            .ToArray());
+    }
+}

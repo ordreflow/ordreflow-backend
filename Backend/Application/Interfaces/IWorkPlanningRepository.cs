@@ -1,6 +1,7 @@
 using Domain.Aggregate;
 using Domain.ValueObjects;
 using CatagoryReviewer = Domain.Entities.CatagoryReviewer;
+using CatagoryVisibleDepartment = Domain.Entities.CatagoryVisibleDepartment;
 using TaskAssignment = Domain.Entities.TaskAssignment;
 
 namespace Application.Interfaces;
@@ -25,6 +26,25 @@ public interface IWorkPlanningRepository
 
     /// <summary>Replaces every reviewer of the category with the given ones.</summary>
     Task ReplaceReviewersAsync(CatagoryId catagory, IReadOnlyCollection<CatagoryReviewer> reviewers, CancellationToken ct = default);
+
+    /// <summary>The departments, besides the charged one, that the categories are visible to.</summary>
+    Task<IReadOnlyList<CatagoryVisibleDepartment>> ListVisibleDepartmentsAsync(
+        IReadOnlyCollection<CatagoryId> catagories, CancellationToken ct = default);
+
+    /// <summary>Replaces every visible department of the category with the given ones.</summary>
+    Task ReplaceVisibleDepartmentsAsync(
+        CatagoryId catagory, IReadOnlyCollection<CatagoryVisibleDepartment> departments, CancellationToken ct = default);
+
+    /// <summary>The given departments that exist.</summary>
+    Task<IReadOnlyList<DepartmentId>> ListExistingDepartmentsAsync(
+        IReadOnlyCollection<DepartmentId> departments, CancellationToken ct = default);
+
+    /// <summary>Whether any time has been registered under one of the categories' work, now or earlier.</summary>
+    Task<bool> HasTimeRegisteredAsync(IReadOnlyCollection<CatagoryId> catagories, CancellationToken ct = default);
+
+    /// <summary>The categories that have time registered under their work, for locking their charged department.</summary>
+    Task<IReadOnlySet<CatagoryId>> ListCatagoriesWithTimeAsync(
+        IReadOnlyCollection<CatagoryId> catagories, CancellationToken ct = default);
 
     Task AddAssignmentsAsync(IReadOnlyCollection<TaskAssignment> assignments, CancellationToken ct = default);
 
