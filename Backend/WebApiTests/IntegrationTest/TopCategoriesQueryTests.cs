@@ -19,7 +19,7 @@ public sealed class TopCategoriesQueryTests
     private static readonly DateTime Created = new(2026, 11, 1, 12, 0, 0, DateTimeKind.Utc);
 
     [Fact]
-    public async Task Totals_include_all_non_deleted_statuses_inclusive_dates_and_cross_department_employees()
+    public async Task Totals_include_only_approved_and_closed_statuses_inclusive_dates_and_cross_department_employees()
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync();
@@ -29,9 +29,12 @@ public sealed class TopCategoriesQueryTests
         var first = world.Task(world.Owned, category, "First");
         var second = world.Task(world.Owned, category, "Second");
         world.Task(world.Owned, category, "No registered hours");
-        world.Entry(first, From, 1m, TimeEntryStatus.Draft);
-        world.Entry(first, To, 2m, TimeEntryStatus.ReadyForApproval);
-        world.Entry(second, From.AddDays(1), 3m, TimeEntryStatus.Rejected);
+        // Only final, approved time counts: drafts, pending, rejected and deleted entries are left out.
+        world.Entry(first, From, 1m, TimeEntryStatus.Approved);
+        world.Entry(first, To, 2m, TimeEntryStatus.Closed);
+        world.Entry(first, From.AddDays(1), 24m, TimeEntryStatus.Draft);
+        world.Entry(first, From.AddDays(2), 24m, TimeEntryStatus.ReadyForApproval);
+        world.Entry(second, From.AddDays(1), 24m, TimeEntryStatus.Rejected);
         world.Entry(second, From.AddDays(2), 4m, TimeEntryStatus.Approved);
         world.Entry(second, From.AddDays(3), 5m, TimeEntryStatus.Closed);
         world.Entry(first, From.AddDays(4), 24m, TimeEntryStatus.Deleted);
@@ -58,9 +61,9 @@ public sealed class TopCategoriesQueryTests
         Assert.Equal(2, scoped.Count);
         Assert.Equal(category.Id.Value, scoped[0].CategoryId);
         Assert.Equal(world.Owned.Id.Value, scoped[0].DepartmentId);
-        Assert.Equal(15m, scoped[0].TotalHours);
+        Assert.Equal(12m, scoped[0].TotalHours);
         Assert.Equal(new[] { second.Id.Value, first.Id.Value }, scoped[0].Tasks.Select(task => task.TaskId));
-        Assert.Equal(new[] { 12m, 3m }, scoped[0].Tasks.Select(task => task.TotalHours));
+        Assert.Equal(new[] { 9m, 3m }, scoped[0].Tasks.Select(task => task.TotalHours));
         Assert.Equal(scoped[0].TotalHours, scoped[0].Tasks.Sum(task => task.TotalHours));
         Assert.Equal(foreign.Id.Value, all[0].CategoryId);
         Assert.Equal(48m, all[0].TotalHours);
@@ -79,17 +82,23 @@ public sealed class TopCategoriesQueryTests
         var foreignCategory = world.Category(world.Other, "Foreign");
         var foreign = world.Task(world.Other, foreignCategory, "Foreign task");
         var edited = world.Entry(task, From, 2m);
-        Version(edited, task, To, 7.4m, TimeEntryStatus.Rejected);
+        Version(edited, task, To, 7.4m, TimeEntryStatus.Approved);
         var movedDateOut = world.Entry(task, From, 24m);
-        Version(movedDateOut, task, To.AddDays(1), 24m, TimeEntryStatus.ReadyForApproval);
+        Version(movedDateOut, task, To.AddDays(1), 24m, TimeEntryStatus.Approved);
         var deletedOutside = world.Entry(task, From, 24m);
         Version(deletedOutside, task, To.AddDays(1), 24m, TimeEntryStatus.Deleted);
         var movedDateIn = world.Entry(task, From.AddDays(-1), 24m);
-        Version(movedDateIn, task, From.AddDays(1), 3.7m, TimeEntryStatus.Draft);
+        Version(movedDateIn, task, From.AddDays(1), 3.7m, TimeEntryStatus.Closed);
         var movedScopeOut = world.Entry(task, From, 24m);
         Version(movedScopeOut, foreign, From, 24m, TimeEntryStatus.Approved);
         var movedScopeIn = world.Entry(foreign, From, 24m);
-        Version(movedScopeIn, task, From, 1m, TimeEntryStatus.ReadyForApproval);
+        Version(movedScopeIn, task, From, 1m, TimeEntryStatus.Approved);
+        // Approved earlier, but the newest version was rejected, so it no longer counts.
+        var rejectedLater = world.Entry(task, From, 24m);
+        Version(rejectedLater, task, From, 24m, TimeEntryStatus.Rejected);
+        // Approved earlier, then edited back to awaiting approval: it waits for a new approval.
+        var reopened = world.Entry(task, From, 24m);
+        Version(reopened, task, From, 24m, TimeEntryStatus.ReadyForApproval);
         await context.SaveChangesAsync();
         context.ChangeTracker.Clear();
         var query = new TopCategoriesQuery(context);
@@ -240,7 +249,8 @@ public sealed class TopCategoriesQueryTests
             context.Tasks.Add(task);
             return task;
         }
-        public TimeEntry Entry(WorkTask task, DateOnly date, decimal hours, TimeEntryStatus status = TimeEntryStatus.ReadyForApproval)
+        // Defaults to approved, the state the report counts.
+        public TimeEntry Entry(WorkTask task, DateOnly date, decimal hours, TimeEntryStatus status = TimeEntryStatus.Approved)
         {
             // Read-side fixtures materialize all supported historical states.
             var id = TimeEntryId.Create(Guid.NewGuid()).Value;

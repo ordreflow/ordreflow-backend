@@ -20,7 +20,7 @@ public sealed class TopCategoriesQuery(AppDbContext context) : ITopCategoriesQue
                 SELECT a.task_id, a.duration
                 FROM time_entry_audits a
                 WHERE a.work_date >= {fromDate} AND a.work_date <= {toDate}
-                  AND a.status <> 'Deleted'
+                  AND a.status IN ('Approved', 'Closed')
                   AND NOT EXISTS (
                       SELECT 1 FROM time_entry_audits newer
                       WHERE newer.time_entry_id = a.time_entry_id AND newer.audit_time > a.audit_time
