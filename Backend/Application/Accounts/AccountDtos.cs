@@ -20,6 +20,8 @@ public sealed record DepartmentPersonDto(
     string? Title,
     string Status);
 
+public sealed record DepartmentOptionDto(Guid Id, string Name);
+
 public sealed record DepartmentDto(
     Guid Id,
     string Name,

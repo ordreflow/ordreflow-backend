@@ -33,6 +33,7 @@ public class AppDbContext : IdentityUserContext<ApplicationUser, Guid>
     public DbSet<Catagory> Catagories => Set<Catagory>();
     public DbSet<TaskAssignment> TaskAssinments => Set<TaskAssignment>();
     public DbSet<CatagoryReviewer> CatagoryReviewers => Set<CatagoryReviewer>();
+    public DbSet<CatagoryVisibleDepartment> CatagoryVisibleDepartments => Set<CatagoryVisibleDepartment>();
     public DbSet<AccessPrivilege> AccessPrivileges => Set<AccessPrivilege>();
     public DbSet<AccessTask> AccessTasks => Set<AccessTask>();
 

@@ -1,8 +1,11 @@
 namespace Application.Commands;
 
 /// <summary>
-/// Creates a category owned by the department. Internal-only categories are visible to its members only.
-/// Reviewers must be active members or managers of the department and receive the category reviewer permission.
+/// Creates a category charged to the department, or a subcategory when <paramref name="ParentId"/> is given (FR-19).
+/// Internal-only categories are visible to their audience only, even for assignees. The visibility is
+/// "SelectedDepartments" (the default: the charged department plus <paramref name="VisibleDepartmentIds"/>) or
+/// "Everyone". Reviewers must be active members or managers of the department and receive the category reviewer
+/// permission.
 /// </summary>
 public sealed record CreateCategoryCommand(
     Guid ActorId,
@@ -10,7 +13,10 @@ public sealed record CreateCategoryCommand(
     string Name,
     bool InternalOnly,
     string? Description,
-    IReadOnlyList<Guid>? ReviewerIds = null);
+    IReadOnlyList<Guid>? ReviewerIds = null,
+    Guid? ParentId = null,
+    string? Visibility = null,
+    IReadOnlyList<Guid>? VisibleDepartmentIds = null);
 
 /// <summary>
 /// Creates a project, ticket or task under a category (FR-08). Assignment-only work can only be selected by its
@@ -28,15 +34,20 @@ public sealed record CreateWorkItemCommand(
 public sealed record WorkItemAssignmentInput(Guid EmployeeId, decimal ExpectedHours, DateOnly ExpectedDeadline);
 
 /// <summary>
-/// Changes a category's name and description. It stays in its department. A non-null reviewer list replaces the
-/// category's reviewers; null leaves them unchanged.
+/// Changes a category's name and description. A non-null reviewer list replaces the category's reviewers; null
+/// leaves them unchanged. A <paramref name="Visibility"/> replaces the visibility together with
+/// <paramref name="VisibleDepartmentIds"/>; null leaves both unchanged. A different <paramref name="DepartmentId"/>
+/// changes the charged department of a top-level category, but only while no time is registered under it (SEC-08).
 /// </summary>
 public sealed record UpdateCategoryCommand(
     Guid ActorId,
     Guid CategoryId,
     string Name,
     string? Description,
-    IReadOnlyList<Guid>? ReviewerIds = null);
+    IReadOnlyList<Guid>? ReviewerIds = null,
+    Guid? DepartmentId = null,
+    string? Visibility = null,
+    IReadOnlyList<Guid>? VisibleDepartmentIds = null);
 
 /// <summary>
 /// Changes a work item and replaces its assignments. Work stays in its category (SEC-08); assignees must belong to

@@ -9,7 +9,9 @@ using Domain.Interfaces;
 using Domain.Services;
 using Domain.ValueObjects;
 using CatagoryReviewer = Domain.Entities.CatagoryReviewer;
+using CatagoryVisibleDepartment = Domain.Entities.CatagoryVisibleDepartment;
 using TaskAssignment = Domain.Entities.TaskAssignment;
+using Catagory = Domain.Entities.Catagory;
 
 namespace Application.Handlers;
 
@@ -42,14 +44,26 @@ public sealed class CreateCategoryHandler(
         var reviewers = await CategoryReviewerInput.PrepareAsync(command.ReviewerIds, department, work, accounts, ct);
         if (reviewers.IsFailure) return Result<Guid>.Failure(reviewers.Errors.ToArray());
 
+        var visibility = await CategoryVisibilityInput.PrepareAsync(command.Visibility, command.VisibleDepartmentIds, work, ct);
+        if (visibility.IsFailure) return Result<Guid>.Failure(visibility.Errors.ToArray());
+
+        CatagoryId? parentId = null;
+        if (command.ParentId is not null)
+        {
+            var parent = CatagoryId.Create(command.ParentId.Value);
+            if (parent.IsFailure) return Result<Guid>.Failure(parent.Errors.ToArray());
+            parentId = parent.Value;
+        }
+
         var catagory = planning.CreateCatagory(actor.Value, department, managed, name.Value, command.InternalOnly,
-            description.Value, clock.GetUtcNow().UtcDateTime);
+            description.Value, clock.GetUtcNow().UtcDateTime, parentId, visibility.Value.Visibility);
         if (catagory.IsFailure) return Result<Guid>.Failure(catagory.Errors.ToArray());
 
         var granted = await CategoryReviewerInput.ApplyAsync(catagory.Value.Id, reviewers.Value, work, ct);
-        return granted.IsFailure
-            ? Result<Guid>.Failure(granted.Errors.ToArray())
-            : Result<Guid>.Success(catagory.Value.Id.Value);
+        if (granted.IsFailure) return Result<Guid>.Failure(granted.Errors.ToArray());
+
+        await CategoryVisibilityInput.ApplyAsync(catagory.Value.Id, visibility.Value, work, ct);
+        return Result<Guid>.Success(catagory.Value.Id.Value);
     }
 }
 
@@ -123,16 +137,52 @@ public sealed class UpdateCategoryHandler(
         if (planning.CanPlanIn(actor.Value, department, managed).IsFailure)
             return Result<bool>.Failure(WorkPlanningErrors.Forbidden);
 
+        if (command.Visibility is null && command.VisibleDepartmentIds is not null)
+            return Result<bool>.Failure(new Error("VisibilityRequired", "A visibility is required together with the visible departments."));
+        CategoryVisibilityInput.Prepared? visibility = null;
+        if (command.Visibility is not null)
+        {
+            var prepared = await CategoryVisibilityInput.PrepareAsync(command.Visibility, command.VisibleDepartmentIds, work, ct);
+            if (prepared.IsFailure) return Result<bool>.Failure(prepared.Errors.ToArray());
+            visibility = prepared.Value;
+        }
+
+        // The charged department is only looked up when it changes. Reviewers are checked against the department
+        // the category ends up in.
+        Department? target = null;
+        if (command.DepartmentId is not null && command.DepartmentId != department.Id.Value)
+        {
+            var targetId = DepartmentId.Create(command.DepartmentId.Value);
+            if (targetId.IsFailure) return Result<bool>.Failure(targetId.Errors.ToArray());
+            target = await work.GetDepartmentAsync(targetId.Value, ct);
+            if (target is null) return Result<bool>.Failure(WorkPlanningErrors.DepartmentNotFound);
+        }
+
         IReadOnlyList<Domain.Aggregate.Employee>? reviewers = null;
         if (command.ReviewerIds is not null)
         {
-            var prepared = await CategoryReviewerInput.PrepareAsync(command.ReviewerIds, department, work, accounts, ct);
+            var prepared = await CategoryReviewerInput.PrepareAsync(command.ReviewerIds, target ?? department, work, accounts, ct);
             if (prepared.IsFailure) return Result<bool>.Failure(prepared.Errors.ToArray());
             reviewers = prepared.Value;
         }
 
         var updated = planning.UpdateCatagory(actor.Value, department, managed, catagoryId.Value, name.Value, description.Value);
         if (updated.IsFailure) return Result<bool>.Failure(updated.Errors.ToArray());
+
+        if (target is not null)
+        {
+            var moved = await ChangeChargedDepartmentAsync(actor.Value, department, target, managed, catagoryId.Value,
+                keepsReviewers: reviewers is null, ct);
+            if (moved.IsFailure) return Result<bool>.Failure(moved.Errors.ToArray());
+        }
+
+        if (visibility is not null)
+        {
+            var changed = planning.UpdateCatagoryVisibility(actor.Value, target ?? department, managed, catagoryId.Value,
+                visibility.Visibility);
+            if (changed.IsFailure) return Result<bool>.Failure(changed.Errors.ToArray());
+            await CategoryVisibilityInput.ApplyAsync(catagoryId.Value, visibility, work, ct);
+        }
 
         if (reviewers is not null)
         {
@@ -141,6 +191,37 @@ public sealed class UpdateCategoryHandler(
         }
 
         return Result<bool>.Success(true);
+    }
+
+    // Reviewers and assignees must belong to the new department, since the category and its work move with it.
+    private async Task<Result> ChangeChargedDepartmentAsync(Employee actor, Department source, Department target,
+        IReadOnlyCollection<DepartmentId> managed, CatagoryId catagoryId, bool keepsReviewers, CancellationToken ct)
+    {
+        var tree = source.Catagories
+            .Where(item => item.Id == catagoryId || item.ParentId == catagoryId)
+            .ToArray();
+        var treeIds = tree.Select(item => item.Id).ToArray();
+
+        var timeIsRegistered = await work.HasTimeRegisteredAsync(treeIds, ct);
+        var allowed = planning.CanChangeChargedDepartment(actor, source, target, managed, timeIsRegistered);
+        if (allowed.IsFailure) return allowed;
+
+        if (keepsReviewers)
+        {
+            foreach (var reviewer in await work.ListReviewersAsync(treeIds, ct))
+                if (!await work.IsDepartmentStaffAsync(reviewer.EmployeeId, target.Id, ct))
+                    return Result.Failure(new Error("ReviewerDepartmentForbidden",
+                        "Reviewers must belong to the category's department."));
+        }
+
+        var taskIds = tree.SelectMany(item => item.Tasks).Select(task => task.Id).ToArray();
+        foreach (var assignment in await work.ListAssignmentsAsync(taskIds, ct))
+            if (!await work.IsDepartmentMemberAsync(assignment.AssignedTo, target.Id, ct))
+                return Result.Failure(new Error("AssigneeDepartmentForbidden",
+                    "Employees can only be assigned work in their department."));
+
+        // Everything was checked before the move, so a rejected change leaves the category where it was.
+        return planning.ChangeChargedDepartment(actor, source, target, managed, catagoryId, timeIsRegistered);
     }
 }
 
@@ -282,6 +363,47 @@ internal static class CategoryReviewerInput
         Result<IReadOnlyList<Employee>>.Failure(errors);
 }
 
+internal static class CategoryVisibilityInput
+{
+    public sealed record Prepared(CatagoryVisibility Visibility, IReadOnlyList<DepartmentId> Departments);
+
+    /// <summary>
+    /// A missing visibility means selected departments. Everyone takes no departments; selected departments must
+    /// exist and are counted once. The charged department always sees its own category and needs no entry.
+    /// </summary>
+    public static async Task<Result<Prepared>> PrepareAsync(
+        string? visibility, IReadOnlyList<Guid>? departmentIds, IWorkPlanningRepository work, CancellationToken ct)
+    {
+        var parsed = visibility is null
+            ? Result<CatagoryVisibility>.Success(CatagoryVisibility.SelectedDepartments)
+            : WorkPlanningInput.Visibility(visibility);
+        if (parsed.IsFailure) return Result<Prepared>.Failure(parsed.Errors.ToArray());
+
+        var ids = new List<DepartmentId>();
+        foreach (var id in (departmentIds ?? []).Distinct())
+        {
+            var departmentId = DepartmentId.Create(id);
+            if (departmentId.IsFailure) return Result<Prepared>.Failure(departmentId.Errors.ToArray());
+            ids.Add(departmentId.Value);
+        }
+
+        if (parsed.Value == CatagoryVisibility.Everyone && ids.Count > 0)
+            return Result<Prepared>.Failure(new Error("VisibleDepartmentsNotAllowed",
+                "Departments cannot be selected when the category is visible to everyone."));
+
+        if (ids.Count > 0 && (await work.ListExistingDepartmentsAsync(ids, ct)).Count != ids.Count)
+            return Result<Prepared>.Failure(new Error("VisibleDepartmentNotFound", "A selected department could not be found."));
+
+        return Result<Prepared>.Success(new Prepared(parsed.Value, ids));
+    }
+
+    public static Task ApplyAsync(CatagoryId catagoryId, Prepared prepared, IWorkPlanningRepository work, CancellationToken ct) =>
+        work.ReplaceVisibleDepartmentsAsync(
+            catagoryId,
+            prepared.Departments.Select(department => CatagoryVisibleDepartment.Create(catagoryId, department).Value).ToArray(),
+            ct);
+}
+
 internal static class WorkAssignmentInput
 {
     public sealed record Prepared(EmployeeId EmployeeId, PlannedDuration Duration, TargetCompletionDate Deadline);
@@ -353,10 +475,22 @@ public sealed class ListPlannableCategoriesHandler(AccountAccess access, IWorkPl
         var catagoryIds = departments.SelectMany(department => department.Catagories).Select(catagory => catagory.Id).ToArray();
         var reviewers = (await work.ListReviewersAsync(catagoryIds))
             .ToLookup(reviewer => reviewer.CatagoryId, reviewer => reviewer.EmployeeId);
+        var visibleDepartments = (await work.ListVisibleDepartmentsAsync(catagoryIds))
+            .ToLookup(link => link.CatagoryId, link => link.DepartmentId);
+
+        // The charged department is locked once time is registered under a category or one of its subcategories.
+        // A subcategory follows its parent, so it is locked together with the parent.
+        var withTime = await work.ListCatagoriesWithTimeAsync(catagoryIds);
+        bool IsLocked(Catagory catagory, IEnumerable<Catagory> siblings)
+        {
+            var rootId = catagory.ParentId ?? catagory.Id;
+            return siblings.Any(item => (item.Id == rootId || item.ParentId == rootId) && withTime.Contains(item.Id));
+        }
 
         return Result<IReadOnlyList<PlannableCategoryDto>>.Success(departments
             .SelectMany(department => department.Catagories.Select(catagory =>
-                WorkPlanningProjection.Category(department, catagory, assignments, reviewers)))
+                WorkPlanningProjection.Category(department, catagory, assignments, reviewers, visibleDepartments,
+                    IsLocked(catagory, department.Catagories))))
             .OrderBy(category => category.DepartmentName, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(category => category.Name, StringComparer.CurrentCultureIgnoreCase)
             .ToArray());

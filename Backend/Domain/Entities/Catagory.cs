@@ -14,24 +14,47 @@ public sealed class Catagory
     public string? Description { get; private set; }
     public CatagoryStatus Status { get; private set; }
     public bool InternalOnly { get; private set; }
+
+    // A subcategory points at a top-level category of the same department. The parent is fixed once created.
+    public CatagoryId? ParentId { get; private set; }
+
+    // Who may browse and select the category besides the charged department (FR-19).
+    public CatagoryVisibility Visibility { get; private set; } = CatagoryVisibility.SelectedDepartments;
     public DateTime CreatedAt { get; private set; }
     public DateTime? ClosedAt { get; private set; }
     public IReadOnlyCollection<Task> Tasks => _tasks.AsReadOnly();
     private Catagory() { }
 
     internal static Result<Catagory> Create(DepartmentId department, EmployeeId creator, CatagoryName name,
-        bool internalOnly, DateTime createdAtUtc, string? description)
+        bool internalOnly, DateTime createdAtUtc, string? description, CatagoryId? parentId = null,
+        CatagoryVisibility visibility = CatagoryVisibility.SelectedDepartments)
     {
         if (department is null || creator is null || name is null)
             return Result<Catagory>.Failure(new Error("CatagoryDetailsRequired", "Department, creator, and name are required."));
         if (createdAtUtc == default || createdAtUtc.Kind != DateTimeKind.Utc)
             return Result<Catagory>.Failure(new Error("CreatedAtUtcRequired", "A UTC creation time is required."));
+        if (!Enum.IsDefined(visibility))
+            return Result<Catagory>.Failure(InvalidVisibility);
         return Result<Catagory>.Success(new Catagory
         {
             Id = CatagoryId.Create(Guid.NewGuid()).Value, DepartmentId = department, CreatedBy = creator,
-            Name = name, InternalOnly = internalOnly, CreatedAt = createdAtUtc, Description = description, Status = CatagoryStatus.Active
+            Name = name, InternalOnly = internalOnly, CreatedAt = createdAtUtc, Description = description, Status = CatagoryStatus.Active,
+            ParentId = parentId, Visibility = visibility
         });
     }
+
+    internal static readonly Error InvalidVisibility =
+        new("InvalidCatagoryVisibility", "The visibility must be SelectedDepartments or Everyone.");
+
+    internal Result SetVisibility(CatagoryVisibility visibility)
+    {
+        if (!Enum.IsDefined(visibility)) return Result.Failure(InvalidVisibility);
+        Visibility = visibility;
+        return Result.Success();
+    }
+
+    /// <summary>Moves the category to another charged department. The department decides whether that is allowed.</summary>
+    internal void MoveTo(DepartmentId department) => DepartmentId = department;
 
     internal Result<Task> AddTask(TaskName name, DateTime atUtc, string? description,
         WorkItemKind kind = WorkItemKind.Task, bool assignmentOnly = false)
