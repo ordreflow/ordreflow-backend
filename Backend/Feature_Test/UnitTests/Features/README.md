@@ -1,25 +1,39 @@
-# Functional requirement test index (FR-01–FR-15)
+# Use-case domain tests (UC-01–UC-17)
 
-Source: [M3 requirements](https://github.com/ordreflow/ordreflow-docs/blob/main/Requirements/M3-ordreflow-requirements.md).
+Each folder holds the **domain-layer** scenarios for one use case. The tests only exercise `Domain/`
+(aggregates, entities, value objects and domain services) through its public API — no database, HTTP or
+application handlers. Integration tests live in `WebApiTests`, split the same way by use case:
 
-The M2 unit tests that were written against the old `User`/`Order` model have been removed together with that model. New tests for the M3 domain live mainly in `WebApiTests/IntegrationTest`. Create an `FR-XX/` folder here only when requirement-specific unit tests exist.
+- `WebApiTests/HandlerTests/UCxx_*` — Application handlers with fake repositories
+- `WebApiTests/RepositoryTests/UCxx_*` — Persistence repositories and queries against SQLite
+- `WebApiTests/WebTests/UCxx_*` — HTTP endpoints and WebApi authorization
+- `CrossCutting/` (in every layer) — tests that are not tied to one use case
 
-Links below identify **related tests**, not proof of full requirement coverage. "Not refactored yet" means the use case has not been moved to the M3 domain yet.
+Shared builders live in [DomainTestData.cs](DomainTestData.cs).
 
-| ID | Requirement (short label) | Related tests |
+| Use case | Folder | Domain under test |
 | --- | --- | --- |
-| FR-01 | Register time on accessible work | [handler](../../../WebApiTests/IntegrationTest/CreateTimeEntryHandlerTests.cs); [access rules](../../../WebApiTests/IntegrationTest/TimeRegistrationAccessDomainTests.cs); [persistence](../../../WebApiTests/IntegrationTest/TimeRegistrationRepositoryTests.cs); [HTTP flow](../../../WebApiTests/IntegrationTest/TimeRegistrationHttpTests.cs); [registration periods](../../../WebApiTests/IntegrationTest/RegistrationPeriodModeTests.cs) |
-| FR-02 | Category reviewer views review queue | [handler](../../../WebApiTests/IntegrationTest/ReviewQueueHandlerTests.cs); [query](../../../WebApiTests/IntegrationTest/ReviewQueueRepositoryTests.cs); [HTTP](../../../WebApiTests/IntegrationTest/ReviewerTimeEntriesHttpTests.cs) |
-| FR-03 | Approve or reject entries | [domain](../../../WebApiTests/IntegrationTest/ReviewDecisionDomainTests.cs); [domain service](../../../WebApiTests/IntegrationTest/ReviewDomainServiceTests.cs); [handler](../../../WebApiTests/IntegrationTest/ReviewDecisionHandlerTests.cs); [persistence](../../../WebApiTests/IntegrationTest/ReviewDecisionRepositoryTests.cs); [commit](../../../WebApiTests/IntegrationTest/ReviewDecisionCommitTests.cs); [HTTP](../../../WebApiTests/IntegrationTest/ReviewerDecisionHttpTests.cs) |
-| FR-04 | Employee views own week entries | [weekly entries handler](../../../WebApiTests/IntegrationTest/WeeklyTimeEntriesHandlerTests.cs) |
-| FR-05 | Admin creates and deactivates accounts | Not refactored yet |
-| FR-06 | Local sign-in | [login handler](../../../WebApiTests/IntegrationTest/LoginPermissionTests.cs); [HTTP](../../../WebApiTests/IntegrationTest/LoginAndRoleAccessTests.cs) |
-| FR-07 | Saved Approved-entry payroll batches; explicit closure | [domain, service, and CSV rules](../../../WebApiTests/IntegrationTest/PayrollExportTests.cs); [authorization](../../../WebApiTests/IntegrationTest/PayrollExportAuthorizationTests.cs); [persistence](../../../WebApiTests/IntegrationTest/PayrollExportRepositoryTests.cs); [HTTP flow](../../TimeEntries/PayrollExportsHttpTests.cs) |
-| FR-08 | Department manager creates work under permitted categories | Not refactored yet |
-| FR-09 | Employee views general and assigned work | Not refactored yet |
-| FR-10 | Correct editable time entry | [corrections](../../../WebApiTests/IntegrationTest/TimeEntryCorrectionTests.cs) |
-| FR-11 | Top ten categories with task totals | [handler and scope](../../../WebApiTests/IntegrationTest/TopCategoriesHandlerTests.cs); [query and ranking](../../../WebApiTests/IntegrationTest/TopCategoriesQueryTests.cs); [HTTP contract](../../../WebApiTests/IntegrationTest/TopCategoriesHttpTests.cs) (D3 rendering is a frontend integration step) |
-| FR-12 | Understand a rejected entry | [corrections](../../../WebApiTests/IntegrationTest/TimeEntryCorrectionTests.cs) |
-| FR-13 | System access independent of job title | Not refactored yet |
-| FR-14 | Users and department managers in departments | Not refactored yet |
-| FR-15 | Employee views weekly total | [weekly entries handler](../../../WebApiTests/IntegrationTest/WeeklyTimeEntriesHandlerTests.cs) |
+| UC-01 Register time on accessible work (#48) | [UC01_RegisterTimeOnAccessibleWork](UC01_RegisterTimeOnAccessibleWork) | `TimeRegistrationDomainService`, `TimeEntry.Record`, `Duration`, `RegistrationPeriodMode` |
+| UC-02 Inspect the category review queue (#49) | [UC02_InspectCategoryReviewQueue](UC02_InspectCategoryReviewQueue) | `Employee.CanReviewTimeEntries`, `CatagoryReviewer` |
+| UC-03 Approve or reject a submitted entry (#50) | [UC03_ApproveOrRejectSubmittedEntry](UC03_ApproveOrRejectSubmittedEntry) | `TimeEntryReviewDomainService`, `TimeEntry.Approve/Reject`, `RejectionReason` |
+| UC-04 Review weekly entries and totals (#51) | [UC04_ReviewWeeklyEntriesAndTotals](UC04_ReviewWeeklyEntriesAndTotals) | `WorkDatePeriod`, current-version projections on `TimeEntry` |
+| UC-05 Manage accounts and explicit access (#52) | [UC05_ManageAccountsAndExplicitAccess](UC05_ManageAccountsAndExplicitAccess) | `Employee`, `DepartmentStaffingDomainService` |
+| UC-06 Sign in locally (#53) | [UC06_SignInLocally](UC06_SignInLocally) | Employee status and `Employee` grant used by login |
+| UC-07 Create an approved-time export (#54) | [UC07_CreateApprovedTimeExport](UC07_CreateApprovedTimeExport) | `Export`, `ExportClosureDomainService` |
+| UC-08 Create work under a permitted category (#55) | [UC08_CreateWorkUnderPermittedCategory](UC08_CreateWorkUnderPermittedCategory) | `WorkPlanningDomainService`, `Department`, `Task` |
+| UC-09 Find selectable and assigned work (#56) | [UC09_FindSelectableAndAssignedWork](UC09_FindSelectableAndAssignedWork) | `WorkSelectionRules` |
+| UC-10 Correct an editable time entry (#57) | [UC10_CorrectEditableTimeEntry](UC10_CorrectEditableTimeEntry) | `TimeEntry.Change/Delete` |
+| UC-11 See the top-ten hours distribution (#58) | [UC11_SeeTopTenHoursDistribution](UC11_SeeTopTenHoursDistribution) | `Employee.CanViewTimeReports` (ranking is a persistence query) |
+| UC-12 Understand a rejected entry (#59) | [UC12_UnderstandRejectedEntry](UC12_UnderstandRejectedEntry) | `TimeEntry.CurrentRejectionReason`, `TimeEntry.Resubmit` |
+| UC-13 Install the mobile app (#60) | [UC13_InstallMobileApp](UC13_InstallMobileApp) | None — frontend only |
+| UC-14 Queue and synchronize offline time (#99) | [UC14_QueueAndSynchronizeOfflineTime](UC14_QueueAndSynchronizeOfflineTime) | Domain rules applied when queued entries are synced |
+| UC-15 Organize categories and visibility (#62) | [UC15_OrganizeCategoriesAndVisibility](UC15_OrganizeCategoriesAndVisibility) | `Department` subcategories, visibility, charged-department transfer |
+| UC-16 Route review by category (#63) | [UC16_RouteReviewByCategory](UC16_RouteReviewByCategory) | `CatagoryReviewer` + review scope in `TimeEntryReviewDomainService` |
+| UC-17 Delegate work with individual plans (#64) | [UC17_DelegateWorkWithIndividualPlans](UC17_DelegateWorkWithIndividualPlans) | `TaskAssignment`, `PlannedDuration`, `TargetCompletionDate` |
+| Cross-cutting | [CrossCutting](CrossCutting) | Value objects and domain encapsulation |
+
+Run only these tests:
+
+```bash
+dotnet test Backend/Feature_Test/Feature_Test.csproj --filter "FullyQualifiedName~Feature_Test.UnitTests.Features"
+```
