@@ -34,6 +34,22 @@ public sealed class TimeEntryReviewToResponseMapper
         input.ReviewedAt);
 }
 
+public sealed class TimeEntryAuditToResponseMapper
+    : IMappingConfig<TimeEntryAuditDto, TimeEntryAuditResponse>
+{
+    public TimeEntryAuditResponse Map(TimeEntryAuditDto input) => new(
+        input.Id,
+        input.TimeEntryId,
+        input.ActorId,
+        input.AuditTime,
+        input.Status,
+        input.TaskId,
+        input.WorkDate,
+        input.Duration,
+        input.Description,
+        input.ClosedBy);
+}
+
 public sealed class LoginToResponseMapper
     : IMappingConfig<LoginDto, LoginResponse>
 {
