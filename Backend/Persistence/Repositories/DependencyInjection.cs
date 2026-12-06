@@ -15,6 +15,7 @@ public static class DependencyInjection
     {
         services.AddScoped<ITimeEntryRepository, TimeEntryRepository>();
         services.AddScoped<IRegistrationPeriodModeRepository, RegistrationPeriodModeRepository>();
+        services.AddScoped<IRegistrationPeriodWriter, RegistrationPeriodModeRepository>();
         services.AddScoped<ITopCategoriesQuery, TopCategoriesQuery>();
         services.AddScoped<IEmployeeAccessRepository, EmployeeAccessRepository>();
         services.AddScoped<IReviewQueueRepository, ReviewQueueRepository>();
