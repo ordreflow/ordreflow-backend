@@ -13,6 +13,35 @@ namespace WebApiTests.HandlerTests.UC01_RegisterTimeOnAccessibleWork;
 public sealed class CreateTimeEntryHandlerTests
 {
     [Fact]
+    public async Task Draft_creation_uses_registration_validation_and_records_draft()
+    {
+        var employee = Employee();
+        var work = Work();
+        var handler = Handler(employee, work);
+        var command = Command(employee.Id, work.WorkItem.Id) with { Status = "Draft" };
+
+        var invalid = await handler.HandleAsync(command with { Hours = 0 });
+        Assert.True(invalid.IsFailure);
+        Assert.Null(work.Added);
+        var result = await handler.HandleAsync(command);
+        Assert.True(result.IsSuccess);
+        Assert.Equal(TimeEntryStatus.Draft, Assert.Single(work.Added!.Audits).Status);
+    }
+
+    [Theory]
+    [InlineData("Approved")]
+    [InlineData("1")]
+    [InlineData("")]
+    public async Task Creation_rejects_unsupported_status(string status)
+    {
+        var employee = Employee();
+        var work = Work();
+        var result = await Handler(employee, work).HandleAsync(Command(employee.Id, work.WorkItem.Id) with { Status = status });
+        Assert.Equal("InvalidTimeEntryStatus", Assert.Single(result.Errors).Code);
+        Assert.Null(work.Added);
+    }
+
+    [Fact]
     public async Task Missing_employee_permission_stops_before_work_lookups()
     {
         var employee = Domain.Aggregate.Employee.Create("Worker", "worker@test.invalid", DateTime.UtcNow).Value;

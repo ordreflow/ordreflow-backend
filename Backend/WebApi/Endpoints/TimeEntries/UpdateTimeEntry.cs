@@ -25,7 +25,8 @@ public sealed class UpdateTimeEntry(ICommandDispatcher dispatcher)
             employeeId,
             request.Date,
             request.Hours,
-            request.Comment));
+            request.Comment,
+            request.Status));
 
         return result.IsSuccess
             ? TypedResults.NoContent()

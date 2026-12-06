@@ -15,7 +15,8 @@ public sealed class TimeRegistrationDomainService
 
     public Result<TimeEntry> Register(Employee employee, Department department, TaskId taskId,
         WorkDate workDate, Duration duration, TimeEntryDescription description,
-        TimeRegistrationAccess access, WorkDatePeriod permittedPeriod, DateTime recordedAtUtc)
+        TimeRegistrationAccess access, WorkDatePeriod permittedPeriod, DateTime recordedAtUtc,
+        TimeEntryStatus status = TimeEntryStatus.ReadyForApproval)
     {
         var employeeAccess = ValidateEmployee(employee);
         if (employeeAccess.IsFailure)
@@ -39,6 +40,6 @@ public sealed class TimeRegistrationDomainService
         if (recordedAtUtc.Kind != DateTimeKind.Utc)
             return Result<TimeEntry>.Failure(new Error("AuditTimeUtcRequired", "The registration timestamp must be UTC."));
 
-        return TimeEntry.Record(employee.Id, taskId, workDate, duration, description, permittedPeriod, recordedAtUtc);
+        return TimeEntry.Record(employee.Id, taskId, workDate, duration, description, permittedPeriod, recordedAtUtc, status);
     }
 }

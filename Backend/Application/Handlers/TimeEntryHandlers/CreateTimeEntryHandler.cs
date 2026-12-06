@@ -17,6 +17,10 @@ public sealed class CreateTimeEntryHandler(
 {
     public async Task<Result> HandleAsync(CreateTimeEntryCommand command)
     {
+        var status = TimeEntryHandlerSupport.ParseRequestedStatus(command.Status);
+        if (status.IsFailure)
+            return Result.Failure(status.Errors.ToArray());
+
         if (command.EmployeeId == Guid.Empty)
             return Result.Failure(new Error("EmployeeRequired", "An employee is required."));
 
@@ -61,7 +65,7 @@ public sealed class CreateTimeEntryHandler(
         var entry = registrationService.Register(
             activeEmployee, department, taskId, workDate.Value, duration.Value, description.Value,
             new TimeRegistrationAccess(isInAudience, assignment.HasAssignments, assignment.IsAssigned),
-            permittedDates.Value, now.UtcDateTime);
+            permittedDates.Value, now.UtcDateTime, status.Value ?? TimeEntryStatus.ReadyForApproval);
         if (entry.IsFailure)
             return Result.Failure(entry.Errors.ToArray());
 

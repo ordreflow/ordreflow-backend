@@ -68,8 +68,10 @@ public sealed class TimeRegistrationRepositoryTests
         Assert.Equal(new TaskAssignmentAccess(false, false), await repository.GetAssignmentAccessAsync(generalTask.Id, outsider.Id));
     }
 
-    [Fact]
-    public async Task Registration_and_initial_audit_are_saved_together()
+    [Theory]
+    [InlineData(null, TimeEntryStatus.ReadyForApproval)]
+    [InlineData("Draft", TimeEntryStatus.Draft)]
+    public async Task Registration_and_initial_audit_are_saved_together(string? status, TimeEntryStatus expected)
     {
         using var connection = new SqliteConnection("Data Source=:memory:");
         await using var context = await CreateContextAsync(connection);
@@ -90,7 +92,7 @@ public sealed class TimeRegistrationRepositoryTests
             new TimeRegistrationRepository(context), new RegistrationPeriodModeRepository(context),
             new RegistrationClock(), TimeZoneInfo.Utc, new TimeRegistrationDomainService());
         var result = await handler.HandleAsync(new CreateTimeEntryCommand(
-            employee.Id.Value, task.Id.Value, new DateTime(2026, 11, 14), 3.5m, null));
+            employee.Id.Value, task.Id.Value, new DateTime(2026, 11, 14), 3.5m, null, status));
         Assert.True(result.IsSuccess);
         await new UnitOfWork(context).SaveChangesAsync();
 
@@ -99,12 +101,28 @@ public sealed class TimeRegistrationRepositoryTests
         Assert.Equal(employee.Id, saved.EmployeeId);
         Assert.Equal(1, saved.Revision);
         var audit = Assert.Single(saved.Audits);
-        Assert.Equal(TimeEntryStatus.ReadyForApproval, audit.Status);
+        Assert.Equal(expected, audit.Status);
         Assert.Equal(task.Id, audit.TaskId);
         Assert.Equal(employee.Id, audit.ActorId);
         Assert.Equal(new DateOnly(2026, 11, 14), audit.WorkDate.Value);
         Assert.Equal(3.5m, audit.Duration.Value);
         Assert.Equal(string.Empty, audit.Description.Value);
+
+        if (expected == TimeEntryStatus.Draft)
+        {
+            var tracked = await new TimeEntryRepository(context).GetWithHistoryAsync(saved.Id);
+            var workDate = WorkDate.Create(new DateOnly(2026, 11, 14)).Value;
+            Assert.True(tracked!.Change(employee.Id, workDate, Duration.Create(4m).Value,
+                TimeEntryDescription.Create("Submitted").Value, WorkDatePeriod.Create(workDate, workDate).Value,
+                DateTime.SpecifyKind(audit.AuditTime.AddMinutes(1), DateTimeKind.Utc), TimeEntryStatus.ReadyForApproval).IsSuccess);
+            await new UnitOfWork(context).SaveChangesAsync();
+            context.ChangeTracker.Clear();
+            var submitted = await new TimeEntryRepository(context).GetWithHistoryAsync(saved.Id);
+            Assert.Equal(new[] { TimeEntryStatus.Draft, TimeEntryStatus.ReadyForApproval },
+                submitted!.Audits.OrderBy(a => a.AuditTime).Select(a => a.Status));
+            Assert.Equal(4m, submitted.CurrentDuration!.Value);
+            Assert.Equal(2, submitted.Revision);
+        }
     }
 
     private sealed class RegistrationClock : TimeProvider
