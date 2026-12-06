@@ -24,7 +24,8 @@ public sealed class CreateTimeEntry(ICommandDispatcher dispatcher)
             request.TaskId,
             request.Date,
             request.Hours,
-            request.Comment));
+            request.Comment,
+            request.Status));
 
         return result.IsSuccess
             ? TypedResults.NoContent()

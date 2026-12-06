@@ -26,12 +26,12 @@ public sealed class TimeEntryCorrectionHttpTests
     {
         var employee = Employee();
         var id = Guid.NewGuid();
-        var request = new UpdateTimeEntryRequest(new DateTime(2026, 10, 6), 3.5m, "Fixed");
+        var request = new UpdateTimeEntryRequest(new DateTime(2026, 10, 6), 3.5m, "Fixed", "ReadyForApproval");
 
         using var response = await _factory.ClientFor(employee).PutAsJsonAsync($"/api/time_entries/{id}", request);
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
-        Assert.Equal(new UpdateTimeEntryCommand(id, employee.Id.Value, request.Date, 3.5m, "Fixed"), _factory.Commands.LastCommand);
+        Assert.Equal(new UpdateTimeEntryCommand(id, employee.Id.Value, request.Date, 3.5m, "Fixed", "ReadyForApproval"), _factory.Commands.LastCommand);
     }
 
     [Fact]

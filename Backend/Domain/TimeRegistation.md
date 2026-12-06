@@ -244,13 +244,14 @@ skal ske gennem forretningsmetoderne.
 
 ### Statusflow
 
-Den aktuelle oprettelsesvej går direkte til `ReadyForApproval`. `Draft` findes
-fortsat til eksisterende data og det senere draft/submission-flow; `Submit`
-kan sende en Draft videre til ReadyForApproval.
+Oprettelse kan vælge `Draft` eller `ReadyForApproval`. Uden status oprettes
+registreringen som `ReadyForApproval` af hensyn til eksisterende klienter. En
+draft kræver de samme gyldige felter og samme adgang som en indsendt registrering.
 
 ```text
-Record ----------------------------------------> ReadyForApproval
-Draft -- Submit eller vellykket redigering ----> ReadyForApproval
+Record ----------------------------------------> Draft / ReadyForApproval
+Draft -- redigering som Draft -----------------> Draft
+Draft -- Submit eller indsendende redigering --> ReadyForApproval
 ReadyForApproval -- vellykket redigering ------> ReadyForApproval
 ReadyForApproval -- Reject --------------------> Rejected
 Rejected -- Change eller Resubmit -------------> ReadyForApproval
@@ -269,8 +270,11 @@ Draft / ReadyForApproval / Rejected -- Delete -> Deleted
 | `Closed` | Nej | Nej |
 | `Deleted` | Nej | Allerede slettet |
 
-Enhver vellykket redigering sætter status til ReadyForApproval. `Change` ændrer
-arbejdsdato, varighed og beskrivelse; den fastholder den aktuelle TaskId.
+`POST /api/time_entries` og `PUT /api/time_entries/{id}` accepterer `status` som
+`"Draft"` eller `"ReadyForApproval"`. Uden status bevarer redigering en Draft;
+redigering af ReadyForApproval eller Rejected giver ReadyForApproval. Kun en
+eksisterende Draft kan gemmes som Draft. `Change` ændrer arbejdsdato, varighed og
+beskrivelse; den fastholder den aktuelle TaskId og gemmer status og felter i én audit.
 `Resubmit` kan sende en uændret Rejected tilbage til review uden redigering.
 
 Sletning tilføjer en audit med Deleted-status og bevarer historikken. Den aktuelle

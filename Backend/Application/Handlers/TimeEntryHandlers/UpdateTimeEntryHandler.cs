@@ -14,6 +14,10 @@ public sealed class UpdateTimeEntryHandler(
 {
     public async Task<Result> HandleAsync(UpdateTimeEntryCommand command)
     {
+        var status = TimeEntryHandlerSupport.ParseRequestedStatus(command.Status);
+        if (status.IsFailure)
+            return Result.Failure(status.Errors.ToArray());
+
         var entryId = TimeEntryId.Create(command.TimeEntryId);
         var employeeId = EmployeeId.Create(command.EmployeeId);
         if (entryId.IsFailure)
@@ -46,6 +50,7 @@ public sealed class UpdateTimeEntryHandler(
             duration.Value,
             description.Value,
             permittedDates.Value,
-            now.UtcDateTime);
+            now.UtcDateTime,
+            status.Value);
     }
 }

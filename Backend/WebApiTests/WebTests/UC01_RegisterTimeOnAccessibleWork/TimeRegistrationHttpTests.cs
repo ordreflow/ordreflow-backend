@@ -63,7 +63,7 @@ public sealed class TimeRegistrationHttpTests : IClassFixture<TimeRegistrationHt
     public async Task Registration_uses_authenticated_employee_and_existing_request_fields()
     {
         var employee = AddEmployee();
-        var request = Request();
+        var request = Request() with { Status = "Draft" };
 
         using var response = await PostAsEmployeeAsync(employee, request);
 
@@ -74,6 +74,7 @@ public sealed class TimeRegistrationHttpTests : IClassFixture<TimeRegistrationHt
         Assert.Equal(request.Date, command.Date);
         Assert.Equal(request.Hours, command.Hours);
         Assert.Equal(request.Comment, command.Comment);
+        Assert.Equal("Draft", command.Status);
     }
 
     [Fact]

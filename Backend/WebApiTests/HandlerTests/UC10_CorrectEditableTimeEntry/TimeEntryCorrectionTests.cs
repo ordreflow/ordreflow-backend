@@ -4,7 +4,6 @@ using Application.Queries;
 using Domain.Aggregate;
 using Domain.Interfaces;
 using Domain.ValueObjects;
-using TimeEntryAudit = Domain.Entities.TimeEntryAudit;
 
 namespace WebApiTests.HandlerTests.UC10_CorrectEditableTimeEntry;
 
@@ -24,7 +23,7 @@ public sealed class TimeEntryCorrectionTests
         var previousRevision = entry.Revision;
 
         var result = entry.Change(entry.EmployeeId, WorkDate, Duration.Create(4m).Value,
-            TimeEntryDescription.Create("Corrected").Value, Period(), Created.AddMinutes(2));
+            TimeEntryDescription.Create("Corrected").Value, Period(), Created.AddMinutes(2), TimeEntryStatus.ReadyForApproval);
 
         Assert.True(result.IsSuccess);
         var current = entry.GetCurrentAudit()!;
@@ -42,6 +41,61 @@ public sealed class TimeEntryCorrectionTests
         // Corrections are immediately reviewable without a separate resubmit call.
         Assert.True(entry.Approve(EmployeeId.Create(Guid.NewGuid()).Value,
             Created.AddMinutes(3), allowSelfReview: false).IsSuccess);
+    }
+
+    [Fact]
+    public async Task Draft_stays_unreviewable_until_owner_submits_updated_values()
+    {
+        var entry = Entry(TimeEntryStatus.Draft);
+        var repository = new EntryRepository(entry);
+        var periods = new PeriodRepository(RegistrationPeriodMode.Create(entry.EmployeeId, RegistrationInterval.Daily, null).Value);
+        var handler = new UpdateTimeEntryHandler(repository, periods,
+            new FixedClock(new DateTimeOffset(Created.AddHours(5))), TimeZoneInfo.Utc);
+        var command = new UpdateTimeEntryCommand(entry.Id.Value, entry.EmployeeId.Value,
+            WorkDate.Value.ToDateTime(TimeOnly.MinValue), 3m, "Draft edit");
+
+        Assert.True((await handler.HandleAsync(command)).IsSuccess);
+        Assert.Equal(TimeEntryStatus.Draft, entry.CurrentStatus);
+        Assert.Equal("TimeEntryNotReady", Assert.Single(entry.Approve(EmployeeId.Create(Guid.NewGuid()).Value,
+            Created.AddMinutes(3), false).Errors).Code);
+
+        var submit = new UpdateTimeEntryHandler(repository, periods,
+            new FixedClock(new DateTimeOffset(Created.AddHours(5).AddMinutes(1))), TimeZoneInfo.Utc);
+        Assert.True((await submit.HandleAsync(command with { Hours = 4m, Comment = "Submitted", Status = "ReadyForApproval" })).IsSuccess);
+        Assert.Equal(TimeEntryStatus.ReadyForApproval, entry.CurrentStatus);
+        Assert.Equal(4m, entry.CurrentDuration!.Value);
+        Assert.Equal("Submitted", entry.CurrentAudit!.Description.Value);
+        Assert.Equal(new[] { TimeEntryStatus.Draft, TimeEntryStatus.Draft, TimeEntryStatus.ReadyForApproval },
+            entry.Audits.OrderBy(a => a.AuditTime).Select(a => a.Status));
+        Assert.Equal(3, entry.Revision);
+    }
+
+    [Theory]
+    [InlineData(TimeEntryStatus.ReadyForApproval)]
+    [InlineData(TimeEntryStatus.Rejected)]
+    public void Submitted_entries_cannot_return_to_draft(TimeEntryStatus status)
+    {
+        var entry = Entry(status);
+        var revision = entry.Revision;
+        var result = entry.Change(entry.EmployeeId, WorkDate, Duration.Create(4m).Value,
+            TimeEntryDescription.Create("Edit").Value, Period(), Created.AddMinutes(2), TimeEntryStatus.Draft);
+        Assert.Equal("InvalidTimeEntryStatusTransition", Assert.Single(result.Errors).Code);
+        Assert.Equal(status, entry.CurrentStatus);
+        Assert.Equal(revision, entry.Revision);
+    }
+
+    [Fact]
+    public async Task Invalid_requested_status_does_not_change_entry()
+    {
+        var entry = Entry(TimeEntryStatus.Draft);
+        var handler = new UpdateTimeEntryHandler(new EntryRepository(entry),
+            new PeriodRepository(RegistrationPeriodMode.Create(entry.EmployeeId, RegistrationInterval.Daily, null).Value),
+            new FixedClock(new DateTimeOffset(Created.AddMinutes(2))), TimeZoneInfo.Utc);
+        var result = await handler.HandleAsync(new UpdateTimeEntryCommand(entry.Id.Value, entry.EmployeeId.Value,
+            WorkDate.Value.ToDateTime(TimeOnly.MinValue), 3m, "Edit", "Approved"));
+        Assert.Equal("InvalidTimeEntryStatus", Assert.Single(result.Errors).Code);
+        Assert.Equal(TimeEntryStatus.Draft, entry.CurrentStatus);
+        Assert.Equal(1, entry.Revision);
     }
 
     [Theory]
@@ -197,15 +251,9 @@ public sealed class TimeEntryCorrectionTests
         var task = TaskId.Create(Guid.NewGuid()).Value;
         var workDate = date ?? WorkDate;
         var period = WorkDatePeriod.Create(workDate, workDate).Value;
-        if (status == TimeEntryStatus.Draft)
-        {
-            // Drafts may still exist in persisted history during the temporary Ready-only creation flow.
-            return PersistedTimeEntry.Create(employee, TimeEntryAudit.Create(TimeEntryId.Create(Guid.NewGuid()).Value,
-                employee, task, workDate, Duration.Create(2m).Value, TimeEntryDescription.Create("Original").Value,
-                TimeEntryStatus.Draft, Created).Value).Value;
-        }
         var entry = TimeEntry.Record(employee, task, workDate, Duration.Create(2m).Value,
-            TimeEntryDescription.Create("Original").Value, period, Created).Value;
+            TimeEntryDescription.Create("Original").Value, period, Created,
+            status == TimeEntryStatus.Draft ? TimeEntryStatus.Draft : TimeEntryStatus.ReadyForApproval).Value;
         var reviewer = EmployeeId.Create(Guid.NewGuid()).Value;
         if (status == TimeEntryStatus.Rejected)
             Assert.True(entry.Reject(reviewer, "Wrong hours",

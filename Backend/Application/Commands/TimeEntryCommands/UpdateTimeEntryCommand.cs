@@ -5,4 +5,5 @@ public sealed record UpdateTimeEntryCommand(
     Guid EmployeeId,
     DateTime Date,
     decimal Hours,
-    string? Comment);
+    string? Comment,
+    string? Status = null);

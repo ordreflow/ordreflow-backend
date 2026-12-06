@@ -68,7 +68,8 @@ public sealed class TimeEntry
         Duration duration,
         TimeEntryDescription description,
         WorkDatePeriod permittedPeriod,
-        DateTime recordedAtUtc)
+        DateTime recordedAtUtc,
+        TimeEntryStatus status = TimeEntryStatus.ReadyForApproval)
     {
         if (employeeId is null)
             return Result<TimeEntry>.Failure(new Error("EmployeeRequired", "An employee is required."));
@@ -78,6 +79,8 @@ public sealed class TimeEntry
             return Result<TimeEntry>.Failure(new Error("TimeEntryDetailsRequired", "Date, duration and description are required."));
         if (permittedPeriod is null || !permittedPeriod.Contains(workDate))
             return Result<TimeEntry>.Failure(new Error("WorkDateNotPermitted", "The work date is outside the permitted registration period."));
+        if (status is not (TimeEntryStatus.Draft or TimeEntryStatus.ReadyForApproval))
+            return Result<TimeEntry>.Failure(new Error("InvalidTimeEntryStatus", "Status must be Draft or ReadyForApproval."));
 
         var entryId = TimeEntryId.Create(Guid.NewGuid()).Value;
         var audit = TimeEntryAudit.Create(
@@ -87,8 +90,7 @@ public sealed class TimeEntry
             workDate,
             duration,
             description,
-            // Temporary UC-01 workflow: registration submits directly for review.
-            TimeEntryStatus.ReadyForApproval,
+            status,
             recordedAtUtc);
         return audit.IsFailure
             ? Result<TimeEntry>.Failure(audit.Errors.ToArray())
@@ -114,7 +116,8 @@ public sealed class TimeEntry
         Duration duration,
         TimeEntryDescription description,
         WorkDatePeriod permittedPeriod,
-        DateTime changedAtUtc)
+        DateTime changedAtUtc,
+        TimeEntryStatus? status = null)
     {
         var owner = EnsureOwner(employeeId);
         if (owner.IsFailure)
@@ -123,6 +126,12 @@ public sealed class TimeEntry
         var current = GetCurrentAudit();
         if (current is null || current.Status is not (TimeEntryStatus.Draft or TimeEntryStatus.ReadyForApproval or TimeEntryStatus.Rejected))
             return Result.Failure(new Error("TimeEntryNotEditable", "The time entry is not in an editable state."));
+        var nextStatus = status ?? (current.Status == TimeEntryStatus.Draft
+            ? TimeEntryStatus.Draft : TimeEntryStatus.ReadyForApproval);
+        if (nextStatus is not (TimeEntryStatus.Draft or TimeEntryStatus.ReadyForApproval))
+            return Result.Failure(new Error("InvalidTimeEntryStatus", "Status must be Draft or ReadyForApproval."));
+        if (nextStatus == TimeEntryStatus.Draft && current.Status != TimeEntryStatus.Draft)
+            return Result.Failure(new Error("InvalidTimeEntryStatusTransition", "Only a draft can be saved as Draft."));
         if (workDate is null || duration is null || description is null)
             return Result.Failure(new Error("TimeEntryDetailsRequired", "Date, duration and description are required."));
         if (permittedPeriod is null ||
@@ -131,7 +140,7 @@ public sealed class TimeEntry
             return Result.Failure(new Error("WorkDateNotPermitted", "The current and new work dates must be inside the permitted period."));
 
         var audit = TimeEntryAudit.Create(
-            Id, employeeId, current.TaskId, workDate, duration, description, TimeEntryStatus.ReadyForApproval, changedAtUtc);
+            Id, employeeId, current.TaskId, workDate, duration, description, nextStatus, changedAtUtc);
         return audit.IsFailure
             ? Result.Failure(audit.Errors.ToArray())
             : AddAudit(audit.Value);
