@@ -5,4 +5,5 @@ public sealed record CreateTimeEntryCommand(
 	Guid TaskId,
 	DateTime Date,
 	decimal Hours,
-	string? Comment);
+	string? Comment,
+	string? Status = null);
